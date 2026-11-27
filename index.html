@@ -1,0 +1,1383 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Cờ Vây Truyền Thống (Go / Weiqi / Baduk)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif:ital,wght@0,400;0,700;1,400&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        /* Tùy chỉnh giao diện truyền thống Nhật Bản / Á Đông */
+        :root {
+            --wood-bg: #1c1917;
+            --kaya-light: #e3b778;
+            --kaya-dark: #c9964f;
+            --panel-bg: #292524;
+            --accent-gold: #d97706;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--wood-bg);
+            background-image: radial-gradient(circle at 50% 30%, #2c2520 0%, #141210 100%);
+            color: #f5f5f4;
+            overflow-x: hidden;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .serif-title {
+            font-family: 'Noto Serif', serif;
+        }
+
+        /* Hiệu ứng khung bàn cờ gỗ 3D */
+        .board-frame {
+            background: linear-gradient(145deg, #5c3a21, #3d2412);
+            padding: 10px;
+            border-radius: 12px;
+            box-shadow: 
+                0 20px 50px rgba(0, 0, 0, 0.7),
+                inset 0 2px 3px rgba(255, 255, 255, 0.15),
+                inset 0 -3px 6px rgba(0, 0, 0, 0.6);
+            border: 1px solid #6e472b;
+        }
+
+        canvas {
+            display: block;
+            border-radius: 6px;
+            cursor: pointer;
+            touch-action: manipulation;
+            box-shadow: inset 0 0 15px rgba(0, 0, 0, 0.25);
+        }
+
+        /* Nút bấm phong cách gỗ/đá */
+        .btn-go {
+            transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 3px 0 rgba(0, 0, 0, 0.4), 0 4px 8px rgba(0,0,0,0.3);
+        }
+        .btn-go:hover:not(:disabled) {
+            transform: translateY(-1px);
+            filter: brightness(1.08);
+        }
+        .btn-go:active:not(:disabled) {
+            transform: translateY(2px);
+            box-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+        }
+        .btn-go:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        /* Quân cờ hiển thị trên bảng thông tin */
+        .stone-icon-black {
+            background: radial-gradient(circle at 32% 30%, #57534e 0%, #1c1917 45%, #09090b 100%);
+            box-shadow: 2px 3px 5px rgba(0,0,0,0.6), inset 0 1px 1px rgba(255,255,255,0.25);
+        }
+        .stone-icon-white {
+            background: radial-gradient(circle at 32% 30%, #ffffff 0%, #f5f5f4 60%, #d6d3d1 100%);
+            box-shadow: 2px 3px 5px rgba(0,0,0,0.6), inset 0 -2px 3px rgba(0,0,0,0.15);
+        }
+
+        /* Hiệu ứng viền sáng cho người chơi đang đến lượt */
+        .active-turn-card {
+            border-color: #f59e0b !important;
+            background-color: rgba(245, 158, 11, 0.12) !important;
+            box-shadow: 0 0 18px rgba(245, 158, 11, 0.2);
+        }
+
+        /* Animation thông báo nổi */
+        @keyframes fadeSlideDown {
+            0% { opacity: 0; transform: translate(-50%, -15px); }
+            15% { opacity: 1; transform: translate(-50%, 0); }
+            85% { opacity: 1; transform: translate(-50%, 0); }
+            100% { opacity: 0; transform: translate(-50%, -10px); }
+        }
+        .toast-anim {
+            animation: fadeSlideDown 2.6s ease-in-out forwards;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-3 sm:p-5">
+
+    <!-- Thông báo nổi (Toast thay thế alert) -->
+    <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none"></div>
+
+    <!-- Header -->
+    <header class="w-full max-w-6xl flex flex-wrap items-center justify-between gap-3 mb-4 px-2">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-full bg-gradient-to-br from-amber-600 to-amber-900 flex items-center justify-center shadow-lg border border-amber-500/40">
+                <span class="serif-title font-bold text-xl text-amber-100">碁</span>
+            </div>
+            <div>
+                <h1 class="serif-title text-xl sm:text-2xl font-bold text-amber-100 tracking-wide">CỜ VÂY TRUYỀN THỐNG</h1>
+                <p class="text-xs text-stone-400">Luật Trung Quốc (Tính đất + Komi 6.5)</p>
+            </div>
+        </div>
+
+        <!-- Tùy chọn nhanh: Âm thanh & Tọa độ -->
+        <div class="flex items-center gap-2">
+            <button id="btn-toggle-coords" onclick="toggleCoords()" class="btn-go bg-stone-800 hover:bg-stone-700 text-stone-200 border border-stone-600 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-1.5" title="Bật/Tắt tọa độ bàn cờ">
+                <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7"></path></svg>
+                <span>Tọa độ: <b id="coord-status" class="text-amber-400">Bật</b></span>
+            </button>
+            <button id="btn-toggle-sound" onclick="toggleSound()" class="btn-go bg-stone-800 hover:bg-stone-700 text-stone-200 border border-stone-600 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-1.5" title="Bật/Tắt âm thanh đặt quân">
+                <span id="sound-icon">🔊</span>
+                <span class="hidden sm:inline">Âm thanh</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Khu vực chơi chính -->
+    <main class="w-full max-w-6xl flex flex-col lg:flex-row items-center lg:items-start justify-center gap-5">
+        
+        <!-- Bàn cờ Canvas -->
+        <div class="flex flex-col items-center w-full lg:w-auto">
+            <div class="board-frame w-full max-w-[600px] aspect-square flex items-center justify-center relative">
+                <canvas id="go-canvas"></canvas>
+                
+                <!-- Chỉ báo Máy đang suy nghĩ -->
+                <div id="ai-thinking" class="hidden absolute top-3 right-3 bg-stone-900/90 border border-amber-500/50 text-amber-300 px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-2 shadow-lg backdrop-blur-sm">
+                    <span class="w-2 h-2 bg-amber-400 rounded-full animate-ping"></span>
+                    Máy đang tính nước...
+                </div>
+            </div>
+        </div>
+
+        <!-- Bảng điều khiển & Trạng thái ván đấu -->
+        <aside class="w-full max-w-[600px] lg:w-80 flex flex-col gap-4">
+            
+            <!-- Thẻ người chơi (Đen & Trắng) -->
+            <div class="grid grid-cols-2 lg:grid-cols-1 gap-3">
+                <!-- Quân Đen -->
+                <div id="card-black" class="bg-stone-900/90 border-2 border-stone-700 rounded-xl p-3.5 transition-all duration-200 active-turn-card">
+                    <div class="flex items-center justify-between mb-2">
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-7 h-7 rounded-full stone-icon-black shrink-0"></div>
+                            <div>
+                                <div class="font-bold text-sm sm:text-base text-stone-100" id="name-black">Quân Đen</div>
+                                <div class="text-[11px] text-stone-400" id="role-black">Người chơi 1 (Đi trước)</div>
+                            </div>
+                        </div>
+                        <span id="badge-black" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">Lượt đi</span>
+                    </div>
+                    <div class="flex items-center justify-between text-xs bg-stone-950/60 rounded-lg px-3 py-2 border border-stone-800">
+                        <span class="text-stone-400">Tù binh bắt được:</span>
+                        <span id="captures-black" class="font-bold text-base text-amber-400">0</span>
+                    </div>
+                </div>
+
+                <!-- Quân Trắng -->
+                <div id="card-white" class="bg-stone-900/90 border-2 border-stone-700 rounded-xl p-3.5 transition-all duration-200">
+                    <div class="flex items-center justify-between mb-2">
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-7 h-7 rounded-full stone-icon-white shrink-0"></div>
+                            <div>
+                                <div class="font-bold text-sm sm:text-base text-stone-100" id="name-white">Quân Trắng</div>
+                                <div class="text-[11px] text-stone-400" id="role-white">Máy AI (Komi +6.5)</div>
+                            </div>
+                        </div>
+                        <span id="badge-white" class="hidden text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">Lượt đi</span>
+                    </div>
+                    <div class="flex items-center justify-between text-xs bg-stone-950/60 rounded-lg px-3 py-2 border border-stone-800">
+                        <span class="text-stone-400">Tù binh bắt được:</span>
+                        <span id="captures-white" class="font-bold text-base text-amber-400">0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bảng Kết Quả Khi Kết Thúc Ván -->
+            <div id="score-panel" class="hidden bg-gradient-to-b from-amber-950/90 to-stone-900 border-2 border-amber-500/70 rounded-xl p-4 shadow-xl">
+                <div class="flex items-center justify-between border-b border-amber-500/30 pb-2 mb-3">
+                    <h3 class="serif-title font-bold text-amber-300 text-base">KẾT QUẢ VÁN CỜ</h3>
+                    <span class="text-xs text-amber-200/80">Luật Trung Quốc</span>
+                </div>
+                <div class="space-y-2 text-xs sm:text-sm">
+                    <div class="flex justify-between items-center">
+                        <span class="flex items-center gap-1.5 text-stone-200"><span class="w-3 h-3 rounded-full stone-icon-black inline-block"></span> Đen (Quân + Đất):</span>
+                        <span id="score-black-detail" class="font-bold text-stone-100">0</span>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span class="flex items-center gap-1.5 text-stone-200"><span class="w-3 h-3 rounded-full stone-icon-white inline-block"></span> Trắng (Quân + Đất + 6.5):</span>
+                        <span id="score-white-detail" class="font-bold text-stone-100">6.5</span>
+                    </div>
+                    <div id="winner-banner" class="mt-3 pt-2.5 border-t border-amber-500/30 text-center font-bold text-base text-amber-400">
+                        Quân Đen Thắng!
+                    </div>
+                </div>
+            </div>
+
+            <!-- Các nút điều khiển trong ván -->
+            <div class="bg-stone-900/90 border border-stone-800 rounded-xl p-3.5 space-y-3">
+                <div class="flex items-center justify-between text-xs text-stone-400 px-1">
+                    <span>Nước đi thứ: <b id="move-count" class="text-stone-200">0</b></span>
+                    <span id="pass-status" class="text-amber-400 font-medium"></span>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2.5">
+                    <button id="btn-pass" onclick="handlePass()" class="btn-go bg-amber-700 hover:bg-amber-600 text-white font-semibold py-2.5 px-3 rounded-lg text-sm flex items-center justify-center gap-1.5 border border-amber-500/50">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"></path></svg>
+                        Bỏ lượt (Pass)
+                    </button>
+                    <button id="btn-undo" onclick="handleUndo()" class="btn-go bg-stone-700 hover:bg-stone-600 text-stone-100 font-semibold py-2.5 px-3 rounded-lg text-sm flex items-center justify-center gap-1.5 border border-stone-600">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"></path></svg>
+                        Đi lại (Undo)
+                    </button>
+                </div>
+
+                <button id="btn-score-now" onclick="endGameAndScore()" class="btn-go w-full bg-stone-800 hover:bg-stone-700 text-amber-300 font-medium py-2 px-3 rounded-lg text-xs sm:text-sm border border-stone-700 flex items-center justify-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                    Kết thúc & Tính điểm ngay
+                </button>
+            </div>
+
+            <!-- Cài đặt Ván Mới -->
+            <div class="bg-stone-900/90 border border-stone-800 rounded-xl p-3.5 space-y-3">
+                <h2 class="text-xs font-bold uppercase tracking-wider text-stone-400">Thiết lập ván mới</h2>
+                
+                <!-- Chọn kích thước bàn cờ -->
+                <div>
+                    <label class="block text-xs text-stone-300 mb-1.5">Kích thước bàn cờ:</label>
+                    <div class="grid grid-cols-3 gap-2" id="size-selector">
+                        <button type="button" data-size="9" onclick="selectBoardSize(9)" class="size-btn btn-go py-1.5 rounded-lg text-xs font-bold border bg-amber-600 border-amber-400 text-white">9 × 9</button>
+                        <button type="button" data-size="13" onclick="selectBoardSize(13)" class="size-btn btn-go py-1.5 rounded-lg text-xs font-bold border bg-stone-800 border-stone-700 text-stone-300">13 × 13</button>
+                        <button type="button" data-size="19" onclick="selectBoardSize(19)" class="size-btn btn-go py-1.5 rounded-lg text-xs font-bold border bg-stone-800 border-stone-700 text-stone-300">19 × 19</button>
+                    </div>
+                </div>
+
+                <!-- Chọn chế độ chơi -->
+                <div>
+                    <label class="block text-xs text-stone-300 mb-1.5">Chế độ chơi:</label>
+                    <div class="grid grid-cols-2 gap-2" id="mode-selector">
+                        <button type="button" data-mode="ai" onclick="selectGameMode('ai')" class="mode-btn btn-go py-1.5 px-2 rounded-lg text-xs font-bold border bg-amber-600 border-amber-400 text-white">Người vs Máy</button>
+                        <button type="button" data-mode="pvp" onclick="selectGameMode('pvp')" class="mode-btn btn-go py-1.5 px-2 rounded-lg text-xs font-bold border bg-stone-800 border-stone-700 text-stone-300">2 Người Chơi</button>
+                    </div>
+                </div>
+
+                <button onclick="startNewGame()" class="btn-go w-full bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 text-white font-bold py-2.5 px-4 rounded-lg text-sm shadow-lg border border-emerald-400/40 flex items-center justify-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                    Bắt đầu ván mới
+                </button>
+            </div>
+
+        </aside>
+    </main>
+
+    <!-- Hướng dẫn luật chơi thu gọn -->
+    <footer class="w-full max-w-6xl mt-5 px-2">
+        <details class="bg-stone-900/70 border border-stone-800 rounded-xl p-3 text-xs text-stone-400">
+            <summary class="cursor-pointer font-semibold text-stone-300 hover:text-amber-400 transition-colors">
+                📖 Luật chơi Cờ Vây tóm tắt & Hướng dẫn
+            </summary>
+            <div class="mt-2.5 grid grid-cols-1 md:grid-cols-3 gap-3 leading-relaxed border-t border-stone-800 pt-2.5">
+                <div>
+                    <strong class="text-stone-200">1. Đặt quân & Bắt quân:</strong> Đen đi trước, hai bên luân phiên đặt quân lên giao điểm. Một nhóm quân mất hết điểm trống xung quanh (khí) sẽ bị bắt khỏi bàn cờ.
+                </div>
+                <div>
+                    <strong class="text-stone-200">2. Cấm tự sát & Luật Ko:</strong> Không được đặt quân vào nơi không còn khí (trừ khi nước đó bắt được quân đối phương). Cấm đánh lặp lại ngay lập tức hình cờ vừa diễn ra (Luật Ko).
+                </div>
+                <div>
+                    <strong class="text-stone-200">3. Kết thúc & Tính điểm:</strong> Khi cả hai cùng <b>Bỏ lượt (Pass)</b>, ván cờ kết thúc. Điểm tính theo luật Trung Quốc (Số quân trên bàn + Số giao điểm lãnh thổ bao vây). Trắng được cộng <b>6.5 điểm Komi</b>.
+                </div>
+            </div>
+        </details>
+    </footer>
+
+    <script>
+        /**
+         * ============================================================================
+         * HỆ THỐNG ÂM THANH WEB AUDIO API (TIẾNG ĐẶT QUÂN CỜ GỖ/ĐÁ CHÂN THỰC)
+         * ============================================================================
+         */
+        class GoSoundEngine {
+            constructor() {
+                this.ctx = null;
+                this.enabled = true;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContext) {
+                        this.ctx = new AudioContext();
+                    }
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            // Tạo tiếng "cạch" đanh và trầm của quân đá vỏ sò đặt lên bàn gỗ Kaya
+            playStoneClick(isCapture = false) {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+
+                const now = this.ctx.currentTime;
+
+                // 1. Tiếng va chạm sắc nét (transient click)
+                const osc1 = this.ctx.createOscillator();
+                const gain1 = this.ctx.createGain();
+                osc1.type = 'triangle';
+                osc1.frequency.setValueAtTime(1100 + Math.random() * 180, now);
+                osc1.frequency.exponentialRampToValueAtTime(140, now + 0.035);
+
+                gain1.gain.setValueAtTime(0.55, now);
+                gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+
+                osc1.connect(gain1);
+                gain1.connect(this.ctx.destination);
+                osc1.start(now);
+                osc1.stop(now + 0.045);
+
+                // 2. Tiếng cộng hưởng trầm ấm của thân gỗ Kaya
+                const osc2 = this.ctx.createOscillator();
+                const gain2 = this.ctx.createGain();
+                osc2.type = 'sine';
+                osc2.frequency.setValueAtTime(240 + Math.random() * 30, now);
+                osc2.frequency.exponentialRampToValueAtTime(75, now + 0.09);
+
+                gain2.gain.setValueAtTime(0.45, now);
+                gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+
+                osc2.connect(gain2);
+                gain2.connect(this.ctx.destination);
+                osc2.start(now);
+                osc2.stop(now + 0.1);
+
+                // 3. Nếu bắt quân, thêm một tiếng lách cách nhẹ sau 70ms
+                if (isCapture) {
+                    setTimeout(() => {
+                        if (!this.ctx) return;
+                        const t = this.ctx.currentTime;
+                        const osc3 = this.ctx.createOscillator();
+                        const gain3 = this.ctx.createGain();
+                        osc3.type = 'sine';
+                        osc3.frequency.setValueAtTime(680, t);
+                        osc3.frequency.exponentialRampToValueAtTime(220, t + 0.06);
+                        gain3.gain.setValueAtTime(0.25, t);
+                        gain3.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+                        osc3.connect(gain3);
+                        gain3.connect(this.ctx.destination);
+                        osc3.start(t);
+                        osc3.stop(t + 0.07);
+                    }, 75);
+                }
+            }
+
+            playPass() {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(320, now);
+                osc.frequency.exponentialRampToValueAtTime(260, now + 0.12);
+                gain.gain.setValueAtTime(0.18, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.14);
+            }
+        }
+
+        const soundEngine = new GoSoundEngine();
+
+        /**
+         * ============================================================================
+         * HẰNG SỐ VÀ TRẠNG THÁI TRÒ CHƠI CỜ VÂY
+         * ============================================================================
+         */
+        const EMPTY = 0;
+        const BLACK = 1;
+        const WHITE = 2;
+        const KOMI = 6.5;
+
+        // Cài đặt được chọn trên UI
+        let selectedSize = 9;
+        let selectedMode = 'ai'; // 'ai' hoặc 'pvp'
+
+        // Trạng thái ván đấu hiện tại
+        let boardSize = 9;
+        let gameMode = 'ai';
+        let board = [];
+        let currentPlayer = BLACK;
+        let captures = { [BLACK]: 0, [WHITE]: 0 };
+        let history = []; // Lưu các snapshot trạng thái để hỗ trợ Undo và luật Ko
+        let stateHashes = new Set(); // Lưu lịch sử hash bàn cờ (Superko / Ko)
+        let lastBoardHash = ""; // Hash của trạng thái ngay trước nước đi hiện tại (Luật Ko cơ bản)
+        let lastMove = null; // { r, c }
+        let hoverPos = null; // { r, c }
+        let consecutivePasses = 0;
+        let gameOver = false;
+        let territoryMap = null; // Ma trận lưu chủ sở hữu lãnh thổ khi kết thúc
+        let showCoordinates = true;
+        let isAiThinking = false;
+
+        // Tham chiếu Canvas
+        const canvas = document.getElementById('go-canvas');
+        const ctx = canvas.getContext('2d');
+        let cellSize = 0;
+        let margin = 0;
+        let boardPixelSize = 0;
+        let woodGrainPattern = null;
+
+        /**
+         * ============================================================================
+         * KHỞI TẠO & QUẢN LÝ VÁN ĐẤU
+         * ============================================================================
+         */
+        function createEmptyBoard(size) {
+            return Array.from({ length: size }, () => Array(size).fill(EMPTY));
+        }
+
+        function cloneBoard(b) {
+            return b.map(row => [...row]);
+        }
+
+        function getBoardHash(b) {
+            return b.map(row => row.join('')).join('|');
+        }
+
+        function showToast(msg, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bgColors = {
+                info: 'bg-stone-800/95 border-amber-500/60 text-amber-100',
+                error: 'bg-red-950/95 border-red-500/70 text-red-200',
+                success: 'bg-emerald-950/95 border-emerald-500/70 text-emerald-200'
+            };
+            toast.className = `toast-anim px-4 py-2 rounded-full border shadow-xl text-xs sm:text-sm font-medium backdrop-blur-md ${bgColors[type] || bgColors.info}`;
+            toast.textContent = msg;
+            container.innerHTML = '';
+            container.appendChild(toast);
+        }
+
+        function selectBoardSize(size) {
+            selectedSize = size;
+            document.querySelectorAll('.size-btn').forEach(btn => {
+                const s = parseInt(btn.dataset.size);
+                if (s === size) {
+                    btn.className = 'size-btn btn-go py-1.5 rounded-lg text-xs font-bold border bg-amber-600 border-amber-400 text-white';
+                } else {
+                    btn.className = 'size-btn btn-go py-1.5 rounded-lg text-xs font-bold border bg-stone-800 border-stone-700 text-stone-300';
+                }
+            });
+        }
+
+        function selectGameMode(mode) {
+            selectedMode = mode;
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                if (btn.dataset.mode === mode) {
+                    btn.className = 'mode-btn btn-go py-1.5 px-2 rounded-lg text-xs font-bold border bg-amber-600 border-amber-400 text-white';
+                } else {
+                    btn.className = 'mode-btn btn-go py-1.5 px-2 rounded-lg text-xs font-bold border bg-stone-800 border-stone-700 text-stone-300';
+                }
+            });
+        }
+
+        function startNewGame() {
+            boardSize = selectedSize;
+            gameMode = selectedMode;
+            board = createEmptyBoard(boardSize);
+            currentPlayer = BLACK;
+            captures = { [BLACK]: 0, [WHITE]: 0 };
+            history = [];
+            stateHashes = new Set([getBoardHash(board)]);
+            lastBoardHash = "";
+            lastMove = null;
+            hoverPos = null;
+            consecutivePasses = 0;
+            gameOver = false;
+            territoryMap = null;
+            isAiThinking = false;
+
+            document.getElementById('score-panel').classList.add('hidden');
+            document.getElementById('ai-thinking').classList.add('hidden');
+            document.getElementById('role-white').textContent = gameMode === 'ai' ? 'Máy AI (Komi +6.5)' : 'Người chơi 2 (Komi +6.5)';
+
+            resizeCanvas();
+            updateUI();
+            showToast(`Bắt đầu ván mới ${boardSize}×${boardSize} (${gameMode === 'ai' ? 'Đấu với Máy' : '2 Người chơi'})`, 'success');
+        }
+
+        /**
+         * ============================================================================
+         * LOGIC LUẬT CỜ VÂY (TÍNH KHÍ, BẮT QUÂN, CẤM TỰ SÁT, LUẬT KO)
+         * ============================================================================
+         */
+        function getNeighbors(r, c, size = boardSize) {
+            const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+            const res = [];
+            for (const [dr, dc] of dirs) {
+                const nr = r + dr;
+                const nc = c + dc;
+                if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
+                    res.push([nr, nc]);
+                }
+            }
+            return res;
+        }
+
+        // Tìm toàn bộ chuỗi quân liên kết và đếm số khí (liberties) của chuỗi đó
+        function getGroupAndLiberties(b, startR, startC) {
+            const color = b[startR][startC];
+            if (color === EMPTY) return { stones: [], liberties: 0 };
+
+            const visited = new Set();
+            const libertySet = new Set();
+            const stones = [];
+            const queue = [[startR, startC]];
+            visited.add(`${startR},${startC}`);
+
+            while (queue.length > 0) {
+                const [r, c] = queue.shift();
+                stones.push([r, c]);
+
+                for (const [nr, nc] of getNeighbors(r, c, b.length)) {
+                    const key = `${nr},${nc}`;
+                    if (b[nr][nc] === EMPTY) {
+                        libertySet.add(key);
+                    } else if (b[nr][nc] === color && !visited.has(key)) {
+                        visited.add(key);
+                        queue.push([nr, nc]);
+                    }
+                }
+            }
+
+            return { stones, liberties: libertySet.size };
+        }
+
+        /**
+         * Kiểm tra tính hợp lệ của nước đi (r, c) cho `player` trên bàn cờ `b`
+         * Trả về { valid: boolean, reason?: string, newBoard?: Array, capturedCount?: number, capturedStones?: Array }
+         */
+        function tryMove(b, r, c, player, prevHashToCheck) {
+            if (r < 0 || r >= b.length || c < 0 || c >= b.length) {
+                return { valid: false, reason: 'Ngoài bàn cờ' };
+            }
+            if (b[r][c] !== EMPTY) {
+                return { valid: false, reason: 'Giao điểm đã có quân' };
+            }
+
+            const opponent = player === BLACK ? WHITE : BLACK;
+            const testBoard = cloneBoard(b);
+            testBoard[r][c] = player;
+
+            let capturedStones = [];
+
+            // 1. Kiểm tra xem có bắt được nhóm quân nào của đối phương xung quanh không
+            for (const [nr, nc] of getNeighbors(r, c, b.length)) {
+                if (testBoard[nr][nc] === opponent) {
+                    const group = getGroupAndLiberties(testBoard, nr, nc);
+                    if (group.liberties === 0) {
+                        for (const [sr, sc] of group.stones) {
+                            testBoard[sr][sc] = EMPTY;
+                            capturedStones.push([sr, sc]);
+                        }
+                    }
+                }
+            }
+
+            // 2. Kiểm tra luật cấm tự sát: Sau khi đã gỡ quân địch bị bắt, nhóm quân vừa đặt phải còn >= 1 khí
+            const myGroup = getGroupAndLiberties(testBoard, r, c);
+            if (myGroup.liberties === 0) {
+                return { valid: false, reason: 'Nước đi tự sát không hợp lệ!' };
+            }
+
+            // 3. Kiểm tra luật Ko (cấm lặp lại trạng thái bàn cờ ngay trước đó)
+            const newHash = getBoardHash(testBoard);
+            if (prevHashToCheck && newHash === prevHashToCheck) {
+                return { valid: false, reason: 'Vi phạm luật Ko (cấm lặp lại hình cờ ngay lập tức)!' };
+            }
+
+            return {
+                valid: true,
+                newBoard: testBoard,
+                newHash,
+                capturedCount: capturedStones.length,
+                capturedStones
+            };
+        }
+
+        // Thực hiện đặt quân chính thức
+        function playMove(r, c) {
+            if (gameOver || isAiThinking) return false;
+            if (gameMode === 'ai' && currentPlayer === WHITE) return false;
+
+            const result = tryMove(board, r, c, currentPlayer, lastBoardHash);
+            if (!result.valid) {
+                showToast(result.reason, 'error');
+                return false;
+            }
+
+            executeValidMove(r, c, result);
+
+            // Kích hoạt lượt của AI nếu đang chơi chế độ Người vs Máy
+            if (!gameOver && gameMode === 'ai' && currentPlayer === WHITE) {
+                triggerAiTurn();
+            }
+            return true;
+        }
+
+        function executeValidMove(r, c, result) {
+            // Lưu lịch sử trước khi thay đổi
+            history.push({
+                board: cloneBoard(board),
+                currentPlayer,
+                captures: { ...captures },
+                lastMove: lastMove ? { ...lastMove } : null,
+                lastBoardHash,
+                consecutivePasses
+            });
+
+            // Cập nhật hash Ko: trạng thái bàn cờ TRƯỚC nước đi này chính là trạng thái cấm đối phương lặp lại ở nước kế tiếp
+            lastBoardHash = getBoardHash(board);
+
+            board = result.newBoard;
+            captures[currentPlayer] += result.capturedCount;
+            lastMove = { r, c };
+            consecutivePasses = 0;
+
+            soundEngine.playStoneClick(result.capturedCount > 0);
+
+            if (result.capturedCount > 0) {
+                const who = currentPlayer === BLACK ? 'Đen' : 'Trắng';
+                showToast(`${who} bắt được ${result.capturedCount} quân!`, 'info');
+            }
+
+            currentPlayer = currentPlayer === BLACK ? WHITE : BLACK;
+            updateUI();
+            drawBoard();
+        }
+
+        // Bỏ lượt (Pass)
+        function handlePass(isAi = false) {
+            if (gameOver) return;
+            if (!isAi && isAiThinking) return;
+            if (!isAi && gameMode === 'ai' && currentPlayer === WHITE) return;
+
+            history.push({
+                board: cloneBoard(board),
+                currentPlayer,
+                captures: { ...captures },
+                lastMove: lastMove ? { ...lastMove } : null,
+                lastBoardHash,
+                consecutivePasses
+            });
+
+            // Khi pass, trạng thái bàn cờ không đổi nên xóa ràng buộc Ko tức thời
+            lastBoardHash = "";
+            consecutivePasses++;
+            soundEngine.playPass();
+
+            const who = currentPlayer === BLACK ? 'Quân Đen' : 'Quân Trắng';
+            showToast(`${who} đã bỏ lượt (Pass).`, 'info');
+
+            if (consecutivePasses >= 2) {
+                endGameAndScore();
+                return;
+            }
+
+            currentPlayer = currentPlayer === BLACK ? WHITE : BLACK;
+            updateUI();
+            drawBoard();
+
+            if (!gameOver && gameMode === 'ai' && currentPlayer === WHITE) {
+                triggerAiTurn();
+            }
+        }
+
+        // Đi lại (Undo)
+        function handleUndo() {
+            if (isAiThinking || history.length === 0) return;
+
+            // Nếu đang chơi với Máy và hiện tại là lượt Người (Đen), lùi 2 nước (cả nước của Máy và nước của Người)
+            let steps = 1;
+            if (gameMode === 'ai' && currentPlayer === BLACK && history.length >= 2 && !gameOver) {
+                steps = 2;
+            } else if (gameMode === 'ai' && gameOver && currentPlayer === WHITE && history.length >= 1) {
+                steps = 1;
+            }
+
+            let snapshot = null;
+            for (let i = 0; i < steps; i++) {
+                if (history.length > 0) {
+                    snapshot = history.pop();
+                }
+            }
+
+            if (snapshot) {
+                board = snapshot.board;
+                currentPlayer = snapshot.currentPlayer;
+                captures = snapshot.captures;
+                lastMove = snapshot.lastMove;
+                lastBoardHash = snapshot.lastBoardHash;
+                consecutivePasses = snapshot.consecutivePasses;
+                gameOver = false;
+                territoryMap = null;
+
+                document.getElementById('score-panel').classList.add('hidden');
+                updateUI();
+                drawBoard();
+                showToast('Đã lùi lại nước đi.', 'info');
+            }
+        }
+
+        /**
+         * ============================================================================
+         * TRÍ TUỆ NHÂN TẠO (AI CỜ VÂY CƠ BẢN - CHIẾN THUẬT HEURISTIC)
+         * ============================================================================
+         */
+        function triggerAiTurn() {
+            isAiThinking = true;
+            document.getElementById('ai-thinking').classList.remove('hidden');
+            updateUI();
+
+            // Tạo độ trễ tự nhiên 350-550ms để người chơi kịp nhìn nước đi của mình
+            setTimeout(() => {
+                if (gameOver) {
+                    isAiThinking = false;
+                    document.getElementById('ai-thinking').classList.add('hidden');
+                    return;
+                }
+
+                const bestMove = computeAiMove();
+                isAiThinking = false;
+                document.getElementById('ai-thinking').classList.add('hidden');
+
+                if (!bestMove) {
+                    handlePass(true);
+                } else {
+                    const result = tryMove(board, bestMove.r, bestMove.c, WHITE, lastBoardHash);
+                    if (result.valid) {
+                        executeValidMove(bestMove.r, bestMove.c, result);
+                    } else {
+                        handlePass(true);
+                    }
+                }
+            }, 420);
+        }
+
+        function computeAiMove() {
+            const validMoves = [];
+            let totalStones = 0;
+
+            for (let r = 0; r < boardSize; r++) {
+                for (let c = 0; c < boardSize; c++) {
+                    if (board[r][c] !== EMPTY) totalStones++;
+                    else {
+                        const res = tryMove(board, r, c, WHITE, lastBoardHash);
+                        if (res.valid) {
+                            validMoves.push({ r, c, res });
+                        }
+                    }
+                }
+            }
+
+            if (validMoves.length === 0) return null;
+
+            // Đánh giá điểm chiến thuật cho từng nước đi hợp lệ
+            let bestScore = -Infinity;
+            let candidates = [];
+
+            const starCoords = getStarPoints(boardSize);
+            const isOpening = totalStones < boardSize * 1.4;
+
+            for (const move of validMoves) {
+                const { r, c, res } = move;
+                let score = 0;
+
+                // 1. Ưu tiên cao bắt quân đối phương
+                if (res.capturedCount > 0) {
+                    score += res.capturedCount * 35 + 15;
+                }
+
+                // 2. Kiểm tra cứu quân mình đang bị Atari (chỉ còn 1 khí) hoặc dọa bắt (Atari) quân địch
+                let savesOwnAtari = 0;
+                let putsEnemyInAtari = 0;
+
+                for (const [nr, nc] of getNeighbors(r, c)) {
+                    // Trước khi đánh, nhóm quân Trắng bên cạnh có đang chỉ còn 1 khí không?
+                    if (board[nr][nc] === WHITE) {
+                        const beforeGroup = getGroupAndLiberties(board, nr, nc);
+                        if (beforeGroup.liberties === 1) {
+                            const afterGroup = getGroupAndLiberties(res.newBoard, r, c);
+                            if (afterGroup.liberties > 1) {
+                                savesOwnAtari += beforeGroup.stones.length * 22;
+                            }
+                        }
+                    }
+                    // Sau khi đánh, nhóm quân Đen bên cạnh có bị giảm xuống còn 1 khí (Atari) không?
+                    if (res.newBoard[nr][nc] === BLACK) {
+                        const enemyAfter = getGroupAndLiberties(res.newBoard, nr, nc);
+                        if (enemyAfter.liberties === 1) {
+                            putsEnemyInAtari += enemyAfter.stones.length * 14;
+                        }
+                    }
+                }
+                score += savesOwnAtari + putsEnemyInAtari;
+
+                // 3. Đánh giá số khí của quân vừa đặt (tránh tự chui vào ngõ cụt 1 khí nếu không bắt được quân)
+                const placedGroup = getGroupAndLiberties(res.newBoard, r, c);
+                if (placedGroup.liberties === 1 && res.capturedCount === 0) {
+                    score -= 45; // Tránh tự biến mình thành mồi Atari
+                } else {
+                    score += Math.min(placedGroup.liberties, 4) * 2.5;
+                }
+
+                // 4. Không tự lấp mắt thật của chính mình (Eye protection)
+                if (isOwnTrueEye(board, r, c, WHITE)) {
+                    score -= 80;
+                }
+
+                // 5. Khai cuộc: Ưu tiên các điểm sao (Hoshi) và đường 3, đường 4 (chiếm góc & biên)
+                if (isOpening) {
+                    for (const [sr, sc] of starCoords) {
+                        if (sr === r && sc === c) score += 18;
+                    }
+                    const distEdgeR = Math.min(r, boardSize - 1 - r);
+                    const distEdgeC = Math.min(c, boardSize - 1 - c);
+                    // Đường 3 (index 2) và đường 4 (index 3) là đường vàng trong Cờ Vây
+                    if ((distEdgeR === 2 || distEdgeR === 3) && (distEdgeC === 2 || distEdgeC === 3)) {
+                        score += 12;
+                    } else if (distEdgeR === 0 || distEdgeC === 0) {
+                        score -= 10; // Tránh đi đường 1 (biên ngoài cùng) quá sớm
+                    }
+                }
+
+                // 6. Đánh gần nước đi cuối của đối phương để phản công / giao chiến cục bộ
+                if (lastMove) {
+                    const dist = Math.abs(r - lastMove.r) + Math.abs(c - lastMove.c);
+                    if (dist === 1) score += 7;
+                    else if (dist === 2) score += 6;
+                    else if (dist === 3) score += 3;
+                }
+
+                // 7. Kết nối các quân trắng với nhau & cắt liên kết quân đen
+                let friendlyNeighbors = 0;
+                let enemyNeighbors = 0;
+                for (const [nr, nc] of getNeighbors(r, c)) {
+                    if (board[nr][nc] === WHITE) friendlyNeighbors++;
+                    if (board[nr][nc] === BLACK) enemyNeighbors++;
+                }
+                if (friendlyNeighbors === 1 || friendlyNeighbors === 2) score += 4;
+                if (enemyNeighbors >= 2 && friendlyNeighbors >= 1) score += 5; // Điểm cắt
+
+                // Thêm chút ngẫu nhiên nhỏ để AI đa dạng lối đánh
+                score += Math.random() * 4.5;
+
+                if (score > bestScore) {
+                    bestScore = score;
+                    candidates = [move];
+                } else if (Math.abs(score - bestScore) < 0.5) {
+                    candidates.push(move);
+                }
+            }
+
+            // Nếu tất cả nước đi đều quá tệ (ví dụ cuối ván chỉ còn tự lấp mắt), AI quyết định Pass
+            if (bestScore < -35 && totalStones > boardSize * boardSize * 0.65) {
+                return null;
+            }
+
+            return candidates[Math.floor(Math.random() * candidates.length)];
+        }
+
+        // Kiểm tra xem giao điểm (r, c) có phải là "mắt" (eye) được bao bọc hoàn toàn bởi quân cùng màu không
+        function isOwnTrueEye(b, r, c, color) {
+            const neighbors = getNeighbors(r, c, b.length);
+            for (const [nr, nc] of neighbors) {
+                if (b[nr][nc] !== color) return false;
+            }
+            // Kiểm tra các góc chéo
+            const diags = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+            let friendlyDiags = 0;
+            let totalDiags = 0;
+            for (const [dr, dc] of diags) {
+                const nr = r + dr;
+                const nc = c + dc;
+                if (nr >= 0 && nr < b.length && nc >= 0 && nc < b.length) {
+                    totalDiags++;
+                    if (b[nr][nc] === color) friendlyDiags++;
+                }
+            }
+            if (totalDiags === 4) return friendlyDiags >= 3;
+            return friendlyDiags === totalDiags;
+        }
+
+        /**
+         * ============================================================================
+         * TÍNH ĐIỂM CUỐI VÁN (LUẬT TRUNG QUỐC: AREA SCORING + KOMI 6.5)
+         * ============================================================================
+         */
+        function endGameAndScore() {
+            gameOver = true;
+            isAiThinking = false;
+            document.getElementById('ai-thinking').classList.add('hidden');
+
+            territoryMap = createEmptyBoard(boardSize);
+            const visited = Array.from({ length: boardSize }, () => Array(boardSize).fill(false));
+
+            let blackStones = 0;
+            let whiteStones = 0;
+            let blackTerritory = 0;
+            let whiteTerritory = 0;
+
+            for (let r = 0; r < boardSize; r++) {
+                for (let c = 0; c < boardSize; c++) {
+                    if (board[r][c] === BLACK) {
+                        blackStones++;
+                    } else if (board[r][c] === WHITE) {
+                        whiteStones++;
+                    } else if (!visited[r][c]) {
+                        // Loang BFS tìm vùng trống liên thông và xem vùng này chạm vào màu quân nào
+                        const region = [];
+                        const queue = [[r, c]];
+                        visited[r][c] = true;
+                        let touchesBlack = false;
+                        let touchesWhite = false;
+
+                        while (queue.length > 0) {
+                            const [cr, cc] = queue.shift();
+                            region.push([cr, cc]);
+
+                            for (const [nr, nc] of getNeighbors(cr, cc)) {
+                                if (board[nr][nc] === BLACK) {
+                                    touchesBlack = true;
+                                } else if (board[nr][nc] === WHITE) {
+                                    touchesWhite = true;
+                                } else if (!visited[nr][nc]) {
+                                    visited[nr][nc] = true;
+                                    queue.push([nr, nc]);
+                                }
+                            }
+                        }
+
+                        // Nếu vùng trống chỉ chạm duy nhất 1 màu -> thuộc lãnh thổ màu đó
+                        if (touchesBlack && !touchesWhite) {
+                            blackTerritory += region.length;
+                            for (const [tr, tc] of region) territoryMap[tr][tc] = BLACK;
+                        } else if (touchesWhite && !touchesBlack) {
+                            whiteTerritory += region.length;
+                            for (const [tr, tc] of region) territoryMap[tr][tc] = WHITE;
+                        }
+                    }
+                }
+            }
+
+            const totalBlack = blackStones + blackTerritory;
+            const totalWhite = whiteStones + whiteTerritory + KOMI;
+            const diff = Math.abs(totalBlack - totalWhite).toFixed(1);
+
+            document.getElementById('score-black-detail').textContent = `${totalBlack} (${blackStones} quân + ${blackTerritory} đất)`;
+            document.getElementById('score-white-detail').textContent = `${totalWhite.toFixed(1)} (${whiteStones} quân + ${whiteTerritory} đất + ${KOMI})`;
+
+            const winnerBanner = document.getElementById('winner-banner');
+            if (totalBlack > totalWhite) {
+                winnerBanner.textContent = `🏆 Quân Đen thắng ${diff} điểm!`;
+            } else {
+                winnerBanner.textContent = `🏆 Quân Trắng thắng ${diff} điểm!`;
+            }
+
+            document.getElementById('score-panel').classList.remove('hidden');
+            updateUI();
+            drawBoard();
+            showToast('Ván cờ đã kết thúc! Đã hiển thị vùng lãnh thổ.', 'success');
+        }
+
+        /**
+         * ============================================================================
+         * ĐỒ HỌA BÀN CỜ GỖ KAYA & QUÂN CỜ 3D (HTML5 CANVAS)
+         * ============================================================================
+         */
+        function getStarPoints(size) {
+            if (size === 9) {
+                return [[2, 2], [2, 6], [4, 4], [6, 2], [6, 6]];
+            } else if (size === 13) {
+                return [[3, 3], [3, 9], [6, 6], [9, 3], [9, 9]];
+            } else {
+                return [
+                    [3, 3], [3, 9], [3, 15],
+                    [9, 3], [9, 9], [9, 15],
+                    [15, 3], [15, 9], [15, 15]
+                ];
+            }
+        }
+
+        // Tạo vân gỗ Kaya tự nhiên trên offscreen canvas
+        function createKayaTexture(width, height) {
+            const off = document.createElement('canvas');
+            off.width = width;
+            off.height = height;
+            const octx = off.getContext('2d');
+
+            // Màu nền gỗ Kaya vàng mật ong ấm áp
+            const grad = octx.createLinearGradient(0, 0, width, height);
+            grad.addColorStop(0, '#e5b978');
+            grad.addColorStop(0.5, '#dca960');
+            grad.addColorStop(1, '#ce9649');
+            octx.fillStyle = grad;
+            octx.fillRect(0, 0, width, height);
+
+            // Vẽ các thớ vân gỗ dọc nhẹ nhàng
+            octx.save();
+            for (let i = 0; i < 90; i++) {
+                const x = (width / 90) * i + (Math.random() - 0.5) * 8;
+                octx.beginPath();
+                octx.moveTo(x, 0);
+                octx.bezierCurveTo(
+                    x + Math.sin(i * 0.3) * 14, height * 0.33,
+                    x - Math.cos(i * 0.25) * 14, height * 0.66,
+                    x + (Math.random() - 0.5) * 10, height
+                );
+                octx.strokeStyle = i % 3 === 0 ? 'rgba(138, 86, 28, 0.08)' : 'rgba(255, 232, 185, 0.09)';
+                octx.lineWidth = 1 + Math.random() * 2.5;
+                octx.stroke();
+            }
+            octx.restore();
+
+            return off;
+        }
+
+        function resizeCanvas() {
+            const container = canvas.parentElement;
+            const rect = container.getBoundingClientRect();
+            const size = Math.floor(rect.width - 20); // Trừ padding khung gỗ
+            const dpr = window.devicePixelRatio || 1;
+
+            boardPixelSize = Math.max(260, size);
+            canvas.style.width = boardPixelSize + 'px';
+            canvas.style.height = boardPixelSize + 'px';
+            canvas.width = boardPixelSize * dpr;
+            canvas.height = boardPixelSize * dpr;
+
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            // Tính lề (margin) đủ rộng cho tọa độ chữ và số
+            margin = showCoordinates ? Math.max(26, boardPixelSize * 0.068) : Math.max(18, boardPixelSize * 0.045);
+            cellSize = (boardPixelSize - margin * 2) / (boardSize - 1);
+
+            woodGrainPattern = createKayaTexture(boardPixelSize, boardPixelSize);
+            drawBoard();
+        }
+
+        function drawBoard() {
+            if (!ctx || !woodGrainPattern) return;
+
+            // 1. Nền gỗ Kaya
+            ctx.drawImage(woodGrainPattern, 0, 0, boardPixelSize, boardPixelSize);
+
+            // Viền tối nhẹ xung quanh mép bàn cờ
+            ctx.strokeStyle = 'rgba(70, 38, 12, 0.35)';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(1, 1, boardPixelSize - 2, boardPixelSize - 2);
+
+            // 2. Lưới đường kẻ bàn cờ
+            ctx.strokeStyle = '#291d12';
+            for (let i = 0; i < boardSize; i++) {
+                const pos = margin + i * cellSize;
+                // Đường viền ngoài cùng đậm hơn một chút
+                ctx.lineWidth = (i === 0 || i === boardSize - 1) ? 1.5 : 1;
+
+                // Ngang
+                ctx.beginPath();
+                ctx.moveTo(margin, pos);
+                ctx.lineTo(boardPixelSize - margin, pos);
+                ctx.stroke();
+
+                // Dọc
+                ctx.beginPath();
+                ctx.moveTo(pos, margin);
+                ctx.lineTo(pos, boardPixelSize - margin);
+                ctx.stroke();
+            }
+
+            // 3. Các điểm sao (Hoshi)
+            const stars = getStarPoints(boardSize);
+            const starRadius = Math.max(2.5, cellSize * 0.11);
+            ctx.fillStyle = '#1f150c';
+            for (const [r, c] of stars) {
+                const x = margin + c * cellSize;
+                const y = margin + r * cellSize;
+                ctx.beginPath();
+                ctx.arc(x, y, starRadius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // 4. Tọa độ bàn cờ (A-T bỏ I, và 1-19 từ dưới lên trên theo chuẩn Cờ Vây quốc tế)
+            if (showCoordinates) {
+                const letters = 'ABCDEFGHJKLMNOPQRST';
+                const fontSize = Math.max(9, Math.min(13, cellSize * 0.34));
+                ctx.font = `600 ${fontSize}px Inter, sans-serif`;
+                ctx.fillStyle = '#3d2814';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+
+                const offset = margin * 0.52;
+                for (let i = 0; i < boardSize; i++) {
+                    const pos = margin + i * cellSize;
+                    const colChar = letters[i];
+                    const rowNum = (boardSize - i).toString();
+
+                    // Chữ trên và dưới
+                    ctx.fillText(colChar, pos, margin - offset);
+                    ctx.fillText(colChar, pos, boardPixelSize - margin + offset);
+
+                    // Số trái và phải
+                    ctx.fillText(rowNum, margin - offset, pos);
+                    ctx.fillText(rowNum, boardPixelSize - margin + offset, pos);
+                }
+            }
+
+            // 5. Quân cờ (Đen & Trắng với bóng đổ và ánh sáng nổi khối)
+            const stoneRadius = cellSize * 0.465;
+            for (let r = 0; r < boardSize; r++) {
+                for (let c = 0; c < boardSize; c++) {
+                    const state = board[r][c];
+                    if (state !== EMPTY) {
+                        const x = margin + c * cellSize;
+                        const y = margin + r * cellSize;
+                        drawStone(x, y, stoneRadius, state, 1.0);
+                    }
+                }
+            }
+
+            // 6. Bóng mờ quân cờ xem trước khi di chuột (Hover preview)
+            if (!gameOver && !isAiThinking && hoverPos && board[hoverPos.r][hoverPos.c] === EMPTY) {
+                if (!(gameMode === 'ai' && currentPlayer === WHITE)) {
+                    const hx = margin + hoverPos.c * cellSize;
+                    const hy = margin + hoverPos.r * cellSize;
+                    drawStone(hx, hy, stoneRadius, currentPlayer, 0.42);
+                }
+            }
+
+            // 7. Đánh dấu nước đi cuối cùng (Last Move Marker)
+            if (lastMove && board[lastMove.r][lastMove.c] !== EMPTY) {
+                const lx = margin + lastMove.c * cellSize;
+                const ly = margin + lastMove.r * cellSize;
+                const isBlackStone = board[lastMove.r][lastMove.c] === BLACK;
+
+                ctx.beginPath();
+                ctx.arc(lx, ly, stoneRadius * 0.34, 0, Math.PI * 2);
+                ctx.strokeStyle = isBlackStone ? '#fbbf24' : '#dc2626';
+                ctx.lineWidth = Math.max(1.8, cellSize * 0.065);
+                ctx.stroke();
+            }
+
+            // 8. Hiển thị vùng lãnh thổ khi ván cờ kết thúc
+            if (gameOver && territoryMap) {
+                const boxSize = cellSize * 0.32;
+                for (let r = 0; r < boardSize; r++) {
+                    for (let c = 0; c < boardSize; c++) {
+                        const owner = territoryMap[r][c];
+                        if (owner !== EMPTY) {
+                            const tx = margin + c * cellSize;
+                            const ty = margin + r * cellSize;
+                            ctx.save();
+                            ctx.fillStyle = owner === BLACK ? 'rgba(15, 15, 15, 0.85)' : 'rgba(255, 255, 255, 0.9)';
+                            ctx.strokeStyle = owner === BLACK ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.4)';
+                            ctx.lineWidth = 1;
+                            ctx.fillRect(tx - boxSize / 2, ty - boxSize / 2, boxSize, boxSize);
+                            ctx.strokeRect(tx - boxSize / 2, ty - boxSize / 2, boxSize, boxSize);
+                            ctx.restore();
+                        }
+                    }
+                }
+            }
+        }
+
+        function drawStone(x, y, radius, color, alpha = 1.0) {
+            ctx.save();
+            ctx.globalAlpha = alpha;
+
+            // Đổ bóng mềm xuống mặt bàn gỗ
+            if (alpha > 0.8) {
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
+                ctx.shadowBlur = radius * 0.28;
+                ctx.shadowOffsetX = radius * 0.14;
+                ctx.shadowOffsetY = radius * 0.18;
+            }
+
+            ctx.beginPath();
+            ctx.arc(x, y, radius, 0, Math.PI * 2);
+
+            if (color === BLACK) {
+                // Quân đá đen (Nachi Black Slate) có ánh xám mờ tinh tế
+                const grad = ctx.createRadialGradient(
+                    x - radius * 0.32, y - radius * 0.32, radius * 0.08,
+                    x, y, radius
+                );
+                grad.addColorStop(0, '#57534e');
+                grad.addColorStop(0.35, '#262320');
+                grad.addColorStop(1, '#0c0a09');
+                ctx.fillStyle = grad;
+            } else {
+                // Quân đá trắng (Hamaguri Clam Shell) trắng ngà bóng bẩy
+                const grad = ctx.createRadialGradient(
+                    x - radius * 0.32, y - radius * 0.32, radius * 0.1,
+                    x, y, radius
+                );
+                grad.addColorStop(0, '#ffffff');
+                grad.addColorStop(0.65, '#f5f5f4');
+                grad.addColorStop(1, '#d6d3d1');
+                ctx.fillStyle = grad;
+            }
+
+            ctx.fill();
+            ctx.restore();
+        }
+
+        /**
+         * ============================================================================
+         * XỬ LÝ TƯƠNG TÁC CHUỘT & CẢM ỨNG (TOUCH)
+         * ============================================================================
+         */
+        function getGridCoordFromEvent(e) {
+            const rect = canvas.getBoundingClientRect();
+            let clientX, clientY;
+
+            if (e.touches && e.touches.length > 0) {
+                clientX = e.touches[0].clientX;
+                clientY = e.touches[0].clientY;
+            } else if (e.changedTouches && e.changedTouches.length > 0) {
+                clientX = e.changedTouches[0].clientX;
+                clientY = e.changedTouches[0].clientY;
+            } else {
+                clientX = e.clientX;
+                clientY = e.clientY;
+            }
+
+            const x = clientX - rect.left;
+            const y = clientY - rect.top;
+
+            const c = Math.round((x - margin) / cellSize);
+            const r = Math.round((y - margin) / cellSize);
+
+            if (r >= 0 && r < boardSize && c >= 0 && c < boardSize) {
+                // Kiểm tra khoảng cách tới giao điểm để tránh bấm nhầm khi ở quá xa mép
+                const gx = margin + c * cellSize;
+                const gy = margin + r * cellSize;
+                const dist = Math.hypot(x - gx, y - gy);
+                if (dist <= cellSize * 0.48) {
+                    return { r, c };
+                }
+            }
+            return null;
+        }
+
+        canvas.addEventListener('mousemove', (e) => {
+            if (gameOver || isAiThinking) {
+                if (hoverPos) {
+                    hoverPos = null;
+                    drawBoard();
+                }
+                return;
+            }
+            const pos = getGridCoordFromEvent(e);
+            if ((pos && (!hoverPos || pos.r !== hoverPos.r || pos.c !== hoverPos.c)) || (!pos && hoverPos)) {
+                hoverPos = pos;
+                drawBoard();
+            }
+        });
+
+        canvas.addEventListener('mouseleave', () => {
+            if (hoverPos) {
+                hoverPos = null;
+                drawBoard();
+            }
+        });
+
+        canvas.addEventListener('click', (e) => {
+            const pos = getGridCoordFromEvent(e);
+            if (pos) {
+                playMove(pos.r, pos.c);
+            }
+        });
+
+        // Hỗ trợ chạm mượt mà trên điện thoại/tablet
+        canvas.addEventListener('touchstart', (e) => {
+            const pos = getGridCoordFromEvent(e);
+            if (pos) {
+                hoverPos = pos;
+                drawBoard();
+            }
+        }, { passive: true });
+
+        canvas.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            const pos = getGridCoordFromEvent(e);
+            hoverPos = null;
+            if (pos) {
+                playMove(pos.r, pos.c);
+            } else {
+                drawBoard();
+            }
+        });
+
+        /**
+         * ============================================================================
+         * CẬP NHẬT GIAO DIỆN & TÙY CHỌN
+         * ============================================================================
+         */
+        function updateUI() {
+            document.getElementById('captures-black').textContent = captures[BLACK];
+            document.getElementById('captures-white').textContent = captures[WHITE];
+            document.getElementById('move-count').textContent = history.length;
+
+            const cardBlack = document.getElementById('card-black');
+            const cardWhite = document.getElementById('card-white');
+            const badgeBlack = document.getElementById('badge-black');
+            const badgeWhite = document.getElementById('badge-white');
+
+            if (gameOver) {
+                cardBlack.classList.remove('active-turn-card');
+                cardWhite.classList.remove('active-turn-card');
+                badgeBlack.classList.add('hidden');
+                badgeWhite.classList.add('hidden');
+            } else if (currentPlayer === BLACK) {
+                cardBlack.classList.add('active-turn-card');
+                cardWhite.classList.remove('active-turn-card');
+                badgeBlack.classList.remove('hidden');
+                badgeWhite.classList.add('hidden');
+            } else {
+                cardWhite.classList.add('active-turn-card');
+                cardBlack.classList.remove('active-turn-card');
+                badgeWhite.classList.remove('hidden');
+                badgeBlack.classList.add('hidden');
+            }
+
+            const passStatus = document.getElementById('pass-status');
+            if (consecutivePasses === 1 && !gameOver) {
+                passStatus.textContent = 'Đối thủ vừa Pass (1/2)';
+            } else {
+                passStatus.textContent = '';
+            }
+
+            // Vô hiệu hóa nút nếu không thể thao tác
+            document.getElementById('btn-pass').disabled = gameOver || isAiThinking || (gameMode === 'ai' && currentPlayer === WHITE);
+            document.getElementById('btn-undo').disabled = isAiThinking || history.length === 0;
+            document.getElementById('btn-score-now').disabled = gameOver || isAiThinking;
+        }
+
+        function toggleCoords() {
+            showCoordinates = !showCoordinates;
+            document.getElementById('coord-status').textContent = showCoordinates ? 'Bật' : 'Tắt';
+            resizeCanvas();
+        }
+
+        function toggleSound() {
+            soundEngine.enabled = !soundEngine.enabled;
+            document.getElementById('sound-icon').textContent = soundEngine.enabled ? '🔊' : '🔇';
+            if (soundEngine.enabled) soundEngine.playPass();
+        }
+
+        // Khởi chạy lần đầu khi tải trang
+        window.addEventListener('resize', resizeCanvas);
+        window.onload = () => {
+            startNewGame();
+        };
+    </script>
+</body>
+</html>
